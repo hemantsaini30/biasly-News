@@ -6,6 +6,7 @@ import type {
   SentimentLabel,
 } from "@/components/news/article-card";
 import { BiasMeter } from "@/components/news/bias-meter";
+import { capitalize, formatDate } from "@/lib/news/format";
 
 /** Field names follow the `articles` and `article_analyses` columns. */
 export type NewsCardArticle = {
@@ -23,18 +24,6 @@ export type NewsCardArticle = {
   /** 0 to 1. */
   confidence: number | null;
 };
-
-// A fixed time zone keeps the server output stable.
-const dateFormat = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-function capitalize(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
 
 type NewsCardProps = {
   article: NewsCardArticle;
@@ -67,17 +56,13 @@ export function NewsCard({ article, eager = false }: NewsCardProps) {
           <span className="font-semibold">{article.source_name}</span>
           {" · "}
           <time dateTime={article.published_at}>
-            {dateFormat.format(new Date(article.published_at))}
+            {formatDate(article.published_at)}
           </time>
         </p>
         <h2 className="mt-1.5 text-h3 leading-tight font-bold">
-          {/*
-            The ::after overlay makes the whole card clickable.
-            No prefetch: the details page does not exist yet.
-          */}
+          {/* The ::after overlay makes the whole card clickable. */}
           <Link
             href={`/news/${article.id}`}
-            prefetch={false}
             className="outline-none after:absolute after:inset-0"
           >
             {article.title}

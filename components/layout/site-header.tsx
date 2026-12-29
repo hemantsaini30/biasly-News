@@ -10,19 +10,30 @@ import { cn } from "@/lib/utils";
 const focusRing =
   "rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link";
 
+type MainNavProps = {
+  isHome: boolean;
+  className?: string;
+};
+
 // Only Home has a page. The other items are shown but not linked.
-function MainNav({ className }: { className?: string }) {
+function MainNav({ isHome, className }: MainNavProps) {
   return (
     <nav aria-label="Main" className={className}>
       <ul className="flex h-full items-stretch gap-8 text-[0.9375rem] font-medium whitespace-nowrap">
         <li className="relative flex items-center">
-          <Link href="/" aria-current="page" className={focusRing}>
+          <Link
+            href="/"
+            aria-current={isHome ? "page" : undefined}
+            className={focusRing}
+          >
             Home
           </Link>
-          <span
-            aria-hidden
-            className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground"
-          />
+          {isHome && (
+            <span
+              aria-hidden
+              className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground"
+            />
+          )}
         </li>
         <li className="flex items-center">
           <span className="relative">
@@ -42,7 +53,16 @@ function MainNav({ className }: { className?: string }) {
 
 const actionSize = "h-10 text-body lg:h-12";
 
-export function SiteHeader() {
+type SiteHeaderProps = {
+  showTopics?: boolean;
+  /** Underlines Home as the current page. */
+  isHome?: boolean;
+};
+
+export function SiteHeader({
+  showTopics = true,
+  isHome = true,
+}: SiteHeaderProps) {
   return (
     <header>
       <TopBar />
@@ -59,7 +79,10 @@ export function SiteHeader() {
           <Link href="/" aria-label="biasly News home" className={focusRing}>
             <Logo />
           </Link>
-          <MainNav className="ml-3 hidden self-stretch lg:block" />
+          <MainNav
+            isHome={isHome}
+            className="ml-3 hidden self-stretch lg:block"
+          />
           <div className="ml-auto flex gap-3">
             <Button className={cn(actionSize, "hidden w-35 sm:inline-flex")}>
               Subscribe
@@ -71,11 +94,11 @@ export function SiteHeader() {
         </Container>
         {/* Small screens: the links get their own row. */}
         <Container className="overflow-x-auto lg:hidden">
-          <MainNav className="h-11" />
+          <MainNav isHome={isHome} className="h-11" />
         </Container>
       </div>
 
-      <TopicBar />
+      {showTopics && <TopicBar />}
     </header>
   );
 }

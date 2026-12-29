@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 const sizes = {
   sm: "h-5",
   md: "h-6.5",
+  lg: "h-7.5",
 } as const;
 
 type BiasMeterProps = {
@@ -84,7 +85,7 @@ export function BiasMeter({
               style={{ flexGrow: segment.value }}
               className={cn(
                 "@container flex min-w-0 basis-0 items-center justify-center overflow-hidden font-semibold whitespace-nowrap",
-                compact ? "text-xs" : "text-caption",
+                compact || size === "lg" ? "text-xs" : "text-caption",
                 segment.color,
               )}
             >
