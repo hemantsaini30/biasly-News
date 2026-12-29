@@ -30,8 +30,9 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files hold secrets; only the blank example is committed
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -39,3 +40,18 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# other keys and local service state
+*.key
+*.p12
+*.pfx
+/.clerk/
+/supabase/.temp/
+/supabase/.branches/
+
+# personal tool settings
+.claude/settings.local.json
+CLAUDE.local.md
+
+# local links to .agents/skills, which is committed
+/.claude/skills/

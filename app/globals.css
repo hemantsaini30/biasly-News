@@ -1,26 +1,83 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* biasly design system v1.0. Light theme only. */
+
+@theme {
+  /* Primary */
+  --color-foreground: #0d0d0f;
+  --color-muted-foreground: #6b7280;
+  --color-surface: #eeefe9;
+
+  /* Neutrals */
+  --color-background: #ffffff;
+  --color-secondary: #e3e4de;
+  --color-border: #c4c5c0;
+  --color-divider: #c4c5c0;
+
+  /* Political framing */
+  --color-bias-left: #881e1c;
+  --color-bias-center: #fefefe;
+  --color-bias-right: #09347e;
+
+  /* Controls, also the top bar and footer */
+  --color-primary: #242423;
+  --color-primary-hover: #3a3a39;
+  --color-primary-foreground: #ffffff;
+  --color-link: #1d4ed8;
+  --color-chip: #d6d7d2;
+  --color-disabled: #e8e8e8;
+  --color-disabled-foreground: #9ca3af;
+
+  /* Type scale */
+  --text-h1: 2rem;
+  --text-h1--line-height: 1.2;
+  --text-h1--font-weight: 700;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 1.3;
+  --text-h2--font-weight: 600;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.3;
+  --text-h3--font-weight: 600;
+  --text-h4: 1rem;
+  --text-h4--line-height: 1.4;
+  --text-h4--font-weight: 500;
+  --text-body-lg: 1rem;
+  --text-body-lg--line-height: 1.6;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.6;
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.6;
+  --text-caption: 0.6875rem;
+  --text-caption--line-height: 1.4;
+
+  /* Radius ("full" is Tailwind's built-in rounded-full) */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.08);
+  --shadow-lg: 0 12px 24px rgb(0 0 0 / 0.12);
+
+  /* 1280px content plus a 24px margin on each side */
+  --container-page: 83rem;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
+@layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    color-scheme: light;
   }
-}
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-surface text-body text-foreground font-sans;
+  }
 }
