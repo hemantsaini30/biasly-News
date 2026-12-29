@@ -2,7 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { AiSummaryCard } from "@/components/news/ai-summary-card";
@@ -14,27 +14,27 @@ import {
 import { BiasAnalysisCard } from "@/components/news/bias-analysis-card";
 import { BiasDistribution } from "@/components/news/bias-distribution";
 import { FramingDetailsCard } from "@/components/news/framing-details-card";
+import { LoadErrorBoundary } from "@/components/news/load-error";
 import { NewsletterBanner } from "@/components/news/newsletter-banner";
-import { RelatedArticles } from "@/components/news/related-articles";
 import { Container } from "@/components/ui/container";
 import {
-  getSampleArticleDetail,
-  getSampleRelatedArticles,
-  sampleArticleIds,
-} from "@/lib/sample/article-details";
+  getArticleById,
+  getArticleTitle,
+} from "@/lib/supabase/queries/articles";
 
-export function generateStaticParams() {
-  return sampleArticleIds.map((id) => ({ id }));
-}
+const getTitle = cache(getArticleTitle);
 
 export async function generateMetadata({
   params,
 }: PageProps<"/news/[id]">): Promise<Metadata> {
   const { id } = await params;
-  const article = getSampleArticleDetail(id);
-  if (!article) return {};
+  // A failed title must not replace the page; the body reports the problem.
+  const title = await getTitle(id).catch((error: unknown) => {
+    console.error(error);
+    return null;
+  });
 
-  return { title: `${article.title} | biasly News` };
+  return title ? { title: `${title} | biasly News` } : {};
 }
 
 // Reading the session and `params` stays below <Suspense>, so every article link
@@ -46,9 +46,11 @@ export default function NewsDetailsPage({ params }: PageProps<"/news/[id]">) {
 
       <main className="flex-1">
         <Container className="pt-6 pb-8 lg:pt-10">
-          <Suspense fallback={<ArticleSkeleton />}>
-            <ArticleContent params={params} />
-          </Suspense>
+          <LoadErrorBoundary>
+            <Suspense fallback={<ArticleSkeleton />}>
+              <ArticleContent params={params} />
+            </Suspense>
+          </LoadErrorBoundary>
 
           <NewsletterBanner className="mt-8" />
         </Container>
@@ -66,10 +68,10 @@ async function ArticleContent({
   await auth.protect();
 
   const { id } = await params;
-  const article = getSampleArticleDetail(id);
+  const article = await getArticleById(id);
   if (!article) notFound();
 
-  // DOM order is the small-screen order: article, sidebar, related.
+  // DOM order is the small-screen order: article, then sidebar.
   return (
     <div className={articleGridClass}>
       <article className="min-w-0 lg:pt-3">
@@ -107,11 +109,6 @@ async function ArticleContent({
         <AiSummaryCard article={article} />
         <FramingDetailsCard article={article} />
       </aside>
-
-      <RelatedArticles
-        articles={getSampleRelatedArticles(article.id)}
-        className="self-start lg:col-start-1"
-      />
     </div>
   );
 }
