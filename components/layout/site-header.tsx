@@ -1,9 +1,11 @@
+import { Show, SignInButton, UserButton } from "@clerk/nextjs";
 import { Menu } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { Logo } from "@/components/brand/logo";
 import { TopBar } from "@/components/layout/top-bar";
 import { TopicBar } from "@/components/layout/topic-bar";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Container } from "@/components/ui/container";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +55,42 @@ function MainNav({ isHome, className }: MainNavProps) {
 
 const actionSize = "h-10 text-body lg:h-12";
 
+const loginClass = cn(
+  buttonVariants({ variant: "outline" }),
+  actionSize,
+  "lg:w-32",
+);
+
+// The hidden label keeps the slot as wide as the Login button, so nothing moves
+// when the session is known or when the avatar replaces the button.
+function AuthControls() {
+  return (
+    <div className="grid items-center justify-items-end *:[grid-area:1/1]">
+      <span aria-hidden className={cn(loginClass, "invisible")}>
+        Login
+      </span>
+      <Suspense>
+        <Show when="signed-out">
+          <SignInButton>
+            <button type="button" className={loginClass}>
+              Login
+            </button>
+          </SignInButton>
+        </Show>
+        <Show when="signed-in">
+          <UserButton
+            appearance={{
+              elements: {
+                userButtonAvatarBox: { width: "2.5rem", height: "2.5rem" },
+              },
+            }}
+          />
+        </Show>
+      </Suspense>
+    </div>
+  );
+}
+
 type SiteHeaderProps = {
   showTopics?: boolean;
   /** Underlines Home as the current page. */
@@ -87,9 +125,7 @@ export function SiteHeader({
             <Button className={cn(actionSize, "hidden w-35 sm:inline-flex")}>
               Subscribe
             </Button>
-            <Button variant="outline" className={cn(actionSize, "lg:w-32")}>
-              Login
-            </Button>
+            <AuthControls />
           </div>
         </Container>
         {/* Small screens: the links get their own row. */}

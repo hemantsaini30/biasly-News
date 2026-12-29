@@ -9,12 +9,13 @@ An AI-powered news analysis website: it will collect articles from configured so
 - **Home page** (`/`): header, topic bar, a grid of 12 news cards and a footer, responsive down to 360px. Each card shows sentiment, AI-estimated framing, left / center / right percentages and confidence.
 - **Design system** (`/design-system`): colors, type and components. Available in development only.
 
-Most buttons and links are visual only, and article links lead to a 404 because the details page is not built yet.
+- **Sign-in** (`/sign-in`, `/sign-up`): Clerk authentication. The home page is public; article pages (`/news/[id]`) require an account.
+
+Most other buttons and links are visual only.
 
 ## Planned
 
 - News details page with the full analysis and related articles
-- Sign-in with Clerk
 - Storage in Supabase, with pgvector for related articles
 - Scraping with the Oxylabs Web Scraper API and Scheduler
 - Article analysis with the Vercel AI SDK and OpenAI
@@ -24,12 +25,18 @@ Political framing labels will always be presented as AI estimates, not objective
 
 ## Run it locally
 
-You need Node.js 20.9 or newer. No API keys or environment variables are needed yet.
+You need Node.js 20.9 or newer and a [Clerk](https://clerk.com) application.
 
 ```bash
 git clone https://github.com/hemantsaini30/biasly-News.git
 cd biasly-News
 npm install
+cp .env.example .env.local
+```
+
+In `.env.local`, set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the Clerk Dashboard. The other variables are not used yet. Then start the server:
+
+```bash
 npm run dev
 ```
 
