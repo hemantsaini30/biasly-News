@@ -1,3 +1,4 @@
+import { auth } from "@clerk/nextjs/server";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
@@ -36,8 +37,8 @@ export async function generateMetadata({
   return { title: `${article.title} | biasly News` };
 }
 
-// Reading `params` stays below <Suspense>, so every article link can share one
-// prefetched shell.
+// Reading the session and `params` stays below <Suspense>, so every article link
+// can share one prefetched shell.
 export default function NewsDetailsPage({ params }: PageProps<"/news/[id]">) {
   return (
     <>
@@ -61,6 +62,9 @@ export default function NewsDetailsPage({ params }: PageProps<"/news/[id]">) {
 async function ArticleContent({
   params,
 }: Pick<PageProps<"/news/[id]">, "params">) {
+  // Signed-out visitors are sent to sign-in before any article data is read.
+  await auth.protect();
+
   const { id } = await params;
   const article = getSampleArticleDetail(id);
   if (!article) notFound();
