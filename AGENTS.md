@@ -26,8 +26,7 @@ Build only:
 - news details page with full article analysis
 - Clerk authentication
 - Supabase persistence
-- Oxylabs scraping
-- Oxylabs Scheduler
+- web scraping (native `fetch`, ScrapingAnt fallback)
 - AI article analysis
 - logs
 - pgvector similarity search for related articles
@@ -63,7 +62,6 @@ Use only these skills:
 
 - `.agents/skills/clerk`
 - `.agents/skills/supabase`
-- `.agents/skills/oxylabs-web-scraper`
 - `.agents/skills/ai-sdk`
 
 Use them for:
@@ -71,10 +69,11 @@ Use them for:
 - `node_modules/next/dist/docs/`: Next.js, routing, server/client boundaries, API routes, UI patterns
 - `clerk`: authentication and protected routes
 - `supabase`: schema, migrations, queries, service role usage, dedupe, logs, pgvector
-- `oxylabs-web-scraper`: Oxylabs Web Scraper API, Scheduler, scheduled jobs, scraping behavior
 - `ai-sdk`: Vercel AI SDK and OpenAI provider usage, model calls, AI analysis output handling
 
 Do not invent new skills.
+
+Scraping has no skill: follow section 9 and, for the fallback, the ScrapingAnt docs at `https://docs.scrapingant.com`.
 
 For Cheerio, Zod, Tailwind, and shadcn/ui, use existing project patterns, package docs, and `node_modules/next/dist/docs/`.
 
@@ -84,8 +83,8 @@ For Cheerio, Zod, Tailwind, and shadcn/ui, use existing project patterns, packag
 
 Prompt files live in the `prompts/` directory. Use names like:
 
-- `prompts/oxylabs-scraping.md`
-- `prompts/oxylabs-scheduler.md`
+- `prompts/web-scraping.md`
+- `prompts/cron-pipeline.md`
 - `prompts/ai-analysis.md`
 - `prompts/news-details-page-ui.md`
 
@@ -113,7 +112,7 @@ Keep these layers separate:
 - Website: pages, cards, details UI, auth UI
 - API: thin route handlers only
 - Database: Supabase reads/writes
-- Scraping: Oxylabs calls and Scheduler integration
+- Scraping: page fetching (native `fetch`, ScrapingAnt fallback)
 - Parsing: article link extraction, cleanup, article validation
 - AI: article analysis and output validation
 - Pipeline: scrape and analysis orchestration, log tracking
@@ -132,8 +131,8 @@ Use:
 - Next.js
 - Clerk
 - Supabase
-- Oxylabs Web Scraper API
-- Oxylabs Scheduler
+- Node.js native `fetch`
+- ScrapingAnt (fallback only)
 - Cheerio
 - Vercel AI SDK
 - OpenAI provider
@@ -161,8 +160,6 @@ Core tables:
 - `articles`
 - `article_analyses`
 - `logs`
-- `oxylabs_schedules`
-- `oxylabs_schedule_runs`
 
 Scraping must load active sources from the `sources` table.
 
@@ -236,10 +233,10 @@ Source URLs from Supabase are **homepage entry pages only**.
 
 ## Scrape-to-insert pipeline
 
-This is the canonical scrape-to-insert flow. Both manual scraping (section 16) and scheduler processing (section 18) run these exact steps and differ only in how they are triggered and where the homepage HTML comes from:
+This is the canonical scrape-to-insert flow. Both manual scraping (section 16) and the hourly pipeline (section 18) run these exact steps and differ only in how they are triggered:
 
 1. Load the selected active sources from Supabase (all active sources by default).
-2. Obtain each source's homepage HTML â€” manual scraping fetches the stored homepage URL live through Oxylabs; scheduler processing uses completed Oxylabs job results (section 18). Never crawl into sublinks to find more listing pages.
+2. Obtain each source's homepage HTML by fetching the stored homepage URL live (see **page fetching** below). Never crawl into sublinks to find more listing pages.
 3. Extract candidate links from visible homepage story cards only (section 11).
 4. Reject anything on the **non-article reject list** before detail scraping.
 5. Normalize and dedupe candidate URLs, then skip URLs already stored in Supabase using the **URL existence check** below.
@@ -252,6 +249,7 @@ This is the canonical scrape-to-insert flow. Both manual scraping (section 16) a
 
 Named rules reused by sections 16 and 18 â€” defined once here:
 
+- **Page fetching** — fetch every page with Node.js native `fetch`. Use ScrapingAnt only when the site blocks it (status 401, 403, 429 or 503, or a bot-challenge page), with the cheapest request (no browser, datacenter proxy). Spend at most 13 ScrapingAnt credits per run, and report the credits used and the month's remainder in the run summary.
 - **URL existence check** â€” when checking which candidate URLs already exist in Supabase, query in small chunks and never pass more than 15 URLs to a single `.in()` filter.
 - **Article content gate** â€” save an article only if it has meaningful body content, an image URL, and a published date. Full accept/reject criteria and `raw_text` cleanup live in section 13.
 - **Run logging** â€” log neat server-side console messages during the run (scrape started, selected sources, per-source start, homepage fetched, candidate links found, candidates rejected before detail scrape, duplicates skipped, detail pages scraped, articles inserted, articles rejected after validation, source-level errors, scrape completed or failed) and, at the end, a summary object with: status, sources checked, candidates found, candidates rejected, duplicates skipped, detail pages scraped, articles inserted, articles rejected, articles failed, total duration, and rejection reasons grouped by count.
@@ -383,15 +381,11 @@ Use `POST` for actions that start or mutate work:
 
 - `POST /api/scrape`
 - `POST /api/analyze`
-- `POST /api/oxylabs/schedules`
-- `POST /api/oxylabs/scheduled-results/process`
 
 Use `GET` only for read/status routes:
 
 - `GET /api/sources`
 - `GET /api/logs`
-- `GET /api/oxylabs/schedules`
-- `GET /api/oxylabs/runs`
 
 One exception â€” the Vercel Cron route uses `GET` because Vercel Cron always sends GET requests:
 
@@ -417,7 +411,7 @@ Reject missing or invalid secrets with `401`.
 
 # 16. Manual scraping behavior and logs
 
-Manual scraping runs the **scrape-to-insert pipeline** (section 9) on demand, fetching each source homepage live through Oxylabs.
+Manual scraping runs the **scrape-to-insert pipeline** (section 9) on demand, fetching each source homepage live.
 
 Manual-specific rules:
 
@@ -441,71 +435,17 @@ Do not overcomplicate manual test commands unless the implementation truly needs
 
 ---
 
-# 18. Oxylabs Scheduler
+# 18. Hourly pipeline
 
-Use Oxylabs Scheduler to run hourly scraping for active source homepages stored in Supabase.
-
-Scheduler should scrape source homepages only.
-
-## Oxylabs Scheduler API
-
-Before implementing Oxylabs Scheduler, always fetch the current API documentation from `https://developers.oxylabs.io/products/web-scraper-api/features/scheduler`. Do not assume endpoint paths, request body fields, or response field names from memory â€” consult the live docs first.
-
-## Large integer precision â€” critical
-
-Oxylabs `schedule_id` and job `id` values are large 64-bit integers that exceed JavaScript's `Number.MAX_SAFE_INTEGER`. Parsing them with `JSON.parse` silently corrupts the last digits, producing a wrong ID that Oxylabs will not recognise.
-
-Always read these IDs from the raw HTTP response text before any `JSON.parse` call â€” use string extraction or regex on the raw text to capture the exact digit sequence. Never convert a parsed JavaScript number back to a string; precision is already lost at parse time.
-
-## Use /runs not /jobs for processing
-
-`GET /schedules/{id}/jobs` returns a flat array of job IDs with no status. There is no way to know if a job is `done`, `pending`, or `faulted`.
-
-`GET /schedules/{id}/runs` returns each run with per-job `result_status`. Always use `/runs` and filter to `result_status === 'done'` before fetching results. Do not attempt to fetch results for `pending` or `faulted` jobs.
-
-## Orphan schedule deactivation
-
-Each call to the sync route that creates a new schedule leaves behind old schedules on Oxylabs if DB rows were deleted and re-created. These orphaned schedules still run hourly and count against the Oxylabs bill.
-
-The sync route must:
-
-1. After creating any new schedules, call `GET /v1/schedules` to list all Oxylabs schedule IDs.
-2. Compare against the IDs currently stored in `oxylabs_schedules`.
-3. Deactivate any Oxylabs schedule not present in the DB using `PUT /v1/schedules/{id}/state`.
-
-## Two separate one-time setups
-
-Creating Oxylabs schedules and configuring Vercel Cron are two independent one-time steps. Neither one triggers the other.
-
-- `POST /api/oxylabs/schedules` â€” tells Oxylabs what to scrape hourly. Done once per source set.
-- Vercel Cron config â€” tells Vercel to call `/api/cron/pipeline` at :15 past every hour. Done once via `vercel.json`.
-
-Both must be completed for the pipeline to be fully automatic. Until Vercel Cron is configured, the process route must be called manually.
-
-Articles only appear on the homepage after `analyzed_at` is set. Until analysis runs, use `POST /api/analyze` manually after scraping.
-
-Process scheduled results by running the **scrape-to-insert pipeline** (section 9), with these scheduler differences:
-
-- Create or update Oxylabs schedules from active source homepages before processing.
-- The homepage HTML comes from completed Oxylabs job results â€” fetch via `/runs`, use only `result_status === 'done'` (see above), and parse that HTML instead of doing a live homepage fetch.
-- Do not save raw scheduled homepage results as articles.
-- Do not duplicate pipeline logic inside Scheduler; reuse the same validation, cleanup, dedupe, **URL existence check**, and **run logging** as manual scraping (section 9).
-
-## Automatic hourly pipeline
-
-Scheduled result processing and AI analysis must run automatically after every Oxylabs run.
-
-Do not require manual intervention after schedules are created.
+Vercel Cron runs scraping and AI analysis automatically, once an hour, for the active sources stored in Supabase.
 
 The automatic pipeline flow is:
 
-1. Oxylabs Scheduler runs its jobs at the top of every hour.
-2. A Vercel Cron Job fires 15 minutes later to give Oxylabs time to finish.
-3. The cron triggers `/api/cron/pipeline`, which runs both steps in sequence.
-4. Step one: process scheduled results â€” fetch completed Oxylabs job HTML, extract candidate links, reject non-article URLs, dedupe, scrape article detail pages, validate, and insert valid articles.
-5. Step two: immediately run AI analysis on all newly inserted articles that are still pending analysis.
-6. If step one fails, step two must still run â€” there may be pre-existing unanalyzed articles.
-7. Log progress and completion for both steps.
+1. A Vercel Cron Job, configured in `vercel.json`, calls `GET /api/cron/pipeline` every hour.
+2. Step one: run the **scrape-to-insert pipeline** (section 9). Do not duplicate its logic.
+3. Step two: immediately run AI analysis on all articles that are still pending analysis.
+4. If step one fails, step two must still run, because there may be unanalyzed articles from earlier runs.
+5. Log progress and completion for both steps.
 
 The cron route is internal only and must not be callable by browsers or users.
 
@@ -515,15 +455,7 @@ In local development, skip the secret check so the route can be tested manually.
 
 Do not use `BIASLY_ADMIN_SECRET` to protect the cron route. Do not add `CRON_SECRET` to `.env.local`.
 
-When implementing Oxylabs Scheduler, always deliver all parts together:
-
-- Sync schedules route â€” creates one Oxylabs schedule per active source
-- List schedules route â€” reads stored schedule rows
-- Manual process route â€” allows on-demand processing
-- Vercel Cron config â€” registers the automatic hourly trigger
-- Cron pipeline route â€” chains scheduled result processing then AI analysis
-
-Scheduler processing must use the same validation, cleanup, dedupe, and console summary logging as manual scraping.
+Articles only appear on the homepage after `analyzed_at` is set. Until analysis runs, use `POST /api/analyze` manually after scraping.
 
 # 19. AI analysis and UI framing
 
@@ -626,13 +558,13 @@ Update the news details page to show a Related Articles section with up to 5 sim
 Never expose to browser code:
 
 - Supabase service role key
-- Oxylabs credentials
+- ScrapingAnt API key
 - OpenAI credentials
 - scheduler/admin secrets
 
 Never run from browser code:
 
-- Oxylabs calls
+- page fetching and ScrapingAnt calls
 - OpenAI/model calls
 - scraping
 - analysis
@@ -650,7 +582,7 @@ Canonical list lives in `.env.example`. Only `NEXT_PUBLIC_*` values may reach br
 | `NEXT_PUBLIC_SUPABASE_URL`                                                    | Supabase project URL                                                                    | client + server |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY`                                               | Supabase anon key                                                                       | client + server |
 | `SUPABASE_SERVICE_ROLE_KEY`                                                   | Service-role DB access for writes and pipeline reads                                    | server only     |
-| `OXY_WSA_USERNAME` / `OXY_WSA_PASSWORD`                                       | Oxylabs Web Scraper API + Scheduler auth                                                | server only     |
+| `SCRAPINGANT_API_KEY`                                                         | Optional; ScrapingAnt fallback for blocked pages                                        | server only     |
 | `OPENAI_API_KEY`                                                              | AI analysis and `text-embedding-3-small`                                                | server only     |
 | `BIASLY_ADMIN_SECRET`                                                         | Shared secret for `x-biasly-admin-secret` on action routes (section 15)                 | server only     |
 | `ANALYSIS_BATCH_SIZE`                                                         | Optional; articles analyzed per batch (default 5)                                       | server only     |

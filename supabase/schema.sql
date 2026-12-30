@@ -79,28 +79,6 @@ create table if not exists public.logs (
   created_at timestamptz not null default now()
 );
 
--- Oxylabs IDs are 64-bit integers that JavaScript numbers cannot hold exactly,
--- so they are stored and passed around as text.
-create table if not exists public.oxylabs_schedules (
-  id uuid primary key default gen_random_uuid(),
-  source_id uuid not null unique
-    references public.sources (id) on delete cascade,
-  schedule_id text not null unique check (schedule_id ~ '\S'),
-  is_active boolean not null default true,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table if not exists public.oxylabs_schedule_runs (
-  id bigint generated always as identity primary key,
-  schedule_id text not null
-    references public.oxylabs_schedules (schedule_id) on delete cascade,
-  job_id text not null unique check (job_id ~ '\S'),
-  result_status text not null check (result_status ~ '\S'),
-  processed_at timestamptz,
-  created_at timestamptz not null default now()
-);
-
 -- ---------------------------------------------------------------------------
 -- Indexes (primary keys and unique constraints already have their own)
 -- ---------------------------------------------------------------------------
@@ -114,9 +92,6 @@ create index if not exists articles_analyzed_published_at_idx
 
 create index if not exists logs_created_at_idx
   on public.logs (created_at desc);
-
-create index if not exists oxylabs_schedule_runs_schedule_id_idx
-  on public.oxylabs_schedule_runs (schedule_id);
 
 -- ---------------------------------------------------------------------------
 -- Saving an analysis marks its article analyzed, in the same transaction
@@ -152,16 +127,12 @@ alter table public.sources enable row level security;
 alter table public.articles enable row level security;
 alter table public.article_analyses enable row level security;
 alter table public.logs enable row level security;
-alter table public.oxylabs_schedules enable row level security;
-alter table public.oxylabs_schedule_runs enable row level security;
 
 revoke all on table
   public.sources,
   public.articles,
   public.article_analyses,
-  public.logs,
-  public.oxylabs_schedules,
-  public.oxylabs_schedule_runs
+  public.logs
 from anon, authenticated, service_role;
 
 -- Only what the app uses. Nothing grants delete: articles are append-only.
@@ -169,9 +140,6 @@ grant select on table public.sources to service_role;
 grant select, insert, update on table public.articles to service_role;
 grant select, insert, update on table public.article_analyses to service_role;
 grant select, insert on table public.logs to service_role;
-grant select, insert, update on table public.oxylabs_schedules to service_role;
-grant select, insert, update on table public.oxylabs_schedule_runs
-  to service_role;
 
 commit;
 

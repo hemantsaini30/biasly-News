@@ -65,25 +65,6 @@ export type LogRow = {
   created_at: string;
 };
 
-/** `schedule_id` and `job_id` are 64-bit integers kept as text. */
-export type OxylabsScheduleRow = {
-  id: string;
-  source_id: string;
-  schedule_id: string;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-};
-
-export type OxylabsScheduleRunRow = {
-  id: number;
-  schedule_id: string;
-  job_id: string;
-  result_status: string;
-  processed_at: string | null;
-  created_at: string;
-};
-
 /** Makes the columns that have a database default optional. */
 type Insert<Row, Defaulted extends keyof Row> = Omit<Row, Defaulted> &
   Partial<Pick<Row, Defaulted>>;
@@ -161,37 +142,6 @@ export type Database = {
         ]
       >;
       logs: Table<LogRow, NewLog>;
-      oxylabs_schedules: Table<
-        OxylabsScheduleRow,
-        Insert<
-          OxylabsScheduleRow,
-          "id" | "is_active" | "created_at" | "updated_at"
-        >,
-        [
-          BelongsTo<
-            "oxylabs_schedules_source_id_fkey",
-            "source_id",
-            "sources",
-            "id",
-            true
-          >,
-        ]
-      >;
-      oxylabs_schedule_runs: Table<
-        OxylabsScheduleRunRow,
-        Insert<
-          Omit<OxylabsScheduleRunRow, "id">,
-          "processed_at" | "created_at"
-        >,
-        [
-          BelongsTo<
-            "oxylabs_schedule_runs_schedule_id_fkey",
-            "schedule_id",
-            "oxylabs_schedules",
-            "schedule_id"
-          >,
-        ]
-      >;
     };
     Views: Record<never, never>;
     Functions: Record<never, never>;

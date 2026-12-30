@@ -2,7 +2,7 @@
 
 An AI-powered news analysis website: it will collect articles from configured sources, analyze them, and show readers each story's sentiment and political framing.
 
-> **Work in progress.** The user interface, sign-in and database exist. Nothing collects or analyzes articles yet, so the home page is empty until they do.
+> **Work in progress.** The user interface, sign-in and database exist. Articles can be scraped on demand, but nothing analyzes them yet, and the home page shows only analyzed articles.
 
 ## What works today
 
@@ -10,6 +10,7 @@ An AI-powered news analysis website: it will collect articles from configured so
 - **Article page** (`/news/[id]`): the article text with its summary, framing estimate, framing notes and loaded terms.
 - **Design system** (`/design-system`): colors, type and components. Available in development only.
 
+- **Scraping** (`POST /api/scrape`): collects new articles from the stored sources with Node.js `fetch`, falling back to [ScrapingAnt](https://scrapingant.com) for sites that block it.
 - **Sign-in** (`/sign-in`, `/sign-up`): Clerk authentication. The home page is public; article pages (`/news/[id]`) require an account.
 
 Most other buttons and links are visual only.
@@ -17,9 +18,8 @@ Most other buttons and links are visual only.
 ## Planned
 
 - Related articles with pgvector
-- Scraping with the Oxylabs Web Scraper API and Scheduler
 - Article analysis with the Vercel AI SDK and OpenAI
-- Hourly pipeline run by Vercel Cron
+- Hourly scraping and analysis run by Vercel Cron
 
 Political framing labels will always be presented as AI estimates, not objective fact.
 
@@ -39,7 +39,7 @@ In `.env.local`, set:
 - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the Clerk Dashboard
 - `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (the secret key) from the Supabase project settings. Never give the secret key a `NEXT_PUBLIC_` name: that prefix is for values the browser may see.
 
-The other variables are not used yet.
+For scraping, also set `BIASLY_ADMIN_SECRET` (any long random string) and, optionally, `SCRAPINGANT_API_KEY` (from a free [ScrapingAnt](https://scrapingant.com) account) for sites that block direct requests. The other variables are not used yet.
 
 Create the tables: paste [`supabase/schema.sql`](supabase/schema.sql) into the Supabase Dashboard's SQL Editor and run it. It is safe to run again.
 
@@ -59,6 +59,29 @@ Then open [http://localhost:3000](http://localhost:3000).
 | `npm run typecheck` | Check TypeScript types |
 | `npm run lint` | Run ESLint |
 
+## Scraping
+
+Add the sources to scrape in the Supabase SQL Editor. Each one needs a name and the address of its homepage:
+
+```sql
+insert into public.sources (name, listing_url)
+values ('<name>', '<homepage URL>')
+on conflict (name) do nothing;
+```
+
+With the server running, start a scrape and watch the server's terminal for progress:
+
+```bash
+curl -X POST http://localhost:3000/api/scrape \
+  -H "x-biasly-admin-secret: <your BIASLY_ADMIN_SECRET>" \
+  -H "Content-Type: application/json" \
+  -d '{"sources":["<name>"],"limitPerSource":2}'
+```
+
+The body is optional. Without it, every active source is scraped for up to 5 new articles each; the maximum is 20. The response is a summary of what was found, skipped, rejected and stored. Articles are only ever added.
+
+Pages are fetched directly. When a site blocks that (status 401, 403, 429 or 503, or a bot-challenge page), the page is fetched through ScrapingAnt without a browser, spending at most 13 credits a run. The summary's `fallback` field shows the credits used and what is left for the month. Without the key, blocked pages are reported as failed.
+
 ## Built with
 
 Next.js 16, React 19, TypeScript and Tailwind CSS 4, with shadcn/ui conventions and Lucide icons.
@@ -70,6 +93,8 @@ Next.js 16, React 19, TypeScript and Tailwind CSS 4, with shadcn/ui conventions 
 | `app/` | Pages, layout and design tokens (`globals.css`) |
 | `components/` | UI, news and layout components |
 | `lib/supabase/` | Server-only database client, types and queries |
+| `lib/scraping/`, `lib/parsing/` | Page fetching; link and article extraction |
+| `lib/pipeline/` | Scrape orchestration and logging |
 | `supabase/schema.sql` | Database tables, constraints and access rules |
 | `prompts/` | Implementation plans written before each feature |
 | `AGENTS.md` | Product rules and architecture for AI coding agents |
