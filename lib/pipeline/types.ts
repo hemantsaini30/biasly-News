@@ -6,10 +6,10 @@ export type ScrapeOptions = {
   limitPerSource?: number;
 };
 
-export type ScrapeStatus = "completed" | "completed_with_errors" | "failed";
+export type RunStatus = "completed" | "completed_with_errors" | "failed";
 
 export type ScrapeSummary = {
-  status: ScrapeStatus;
+  status: RunStatus;
   sourcesChecked: number;
   candidatesFound: number;
   candidatesRejected: number;
@@ -24,4 +24,26 @@ export type ScrapeSummary = {
   sourceErrors: { source: string; message: string }[];
   /** ScrapingAnt use. `null` only while the run is still going. */
   fallback: FallbackReport | null;
+};
+
+export type AnalyzeOptions = {
+  /** At most this many articles. Every pending one when omitted. */
+  limit?: number;
+  /** Only these articles, and of them only the pending ones. */
+  articleIds?: string[];
+};
+
+export type AnalyzeSummary = {
+  status: RunStatus;
+  pendingFound: number;
+  analyzed: number;
+  /** Requested articles that were not pending, and analyses saved meanwhile. */
+  skipped: number;
+  failed: number;
+  /** Still pending when the run ended. */
+  remaining: number;
+  batches: number;
+  model: string;
+  durationMs: number;
+  errors: { articleId: string; message: string }[];
 };

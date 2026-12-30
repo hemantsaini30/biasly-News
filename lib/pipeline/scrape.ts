@@ -8,7 +8,7 @@ import {
   type ParserStrategy,
 } from "@/lib/parsing/url-rules";
 import { validateArticle } from "@/lib/parsing/validate";
-import { errorMessage, logProgress, recordLog } from "@/lib/pipeline/logger";
+import { createLogger, errorMessage } from "@/lib/pipeline/logger";
 import type { ScrapeOptions, ScrapeSummary } from "@/lib/pipeline/types";
 import { ScrapeError } from "@/lib/scraping/errors";
 import { createPageFetcher, type PageFetcher } from "@/lib/scraping/fetch-page";
@@ -21,6 +21,8 @@ export const MAX_LIMIT_PER_SOURCE = 20;
 /** Caps detail requests at this many per wanted article. */
 const ATTEMPTS_PER_ARTICLE = 3;
 const DETAIL_CONCURRENCY = 3;
+
+const { progress: logProgress, record: recordLog } = createLogger("scrape");
 
 export class NoActiveSourcesError extends Error {}
 export class UnknownSourceError extends Error {}

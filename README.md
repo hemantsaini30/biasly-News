@@ -2,7 +2,7 @@
 
 An AI-powered news analysis website: it will collect articles from configured sources, analyze them, and show readers each story's sentiment and political framing.
 
-> **Work in progress.** The user interface, sign-in and database exist. Articles can be scraped on demand, but nothing analyzes them yet, and the home page shows only analyzed articles.
+> **Work in progress.** The user interface, sign-in and database exist. Articles can be scraped and analyzed on demand, and the home page shows only analyzed articles.
 
 ## What works today
 
@@ -11,6 +11,7 @@ An AI-powered news analysis website: it will collect articles from configured so
 - **Design system** (`/design-system`): colors, type and components. Available in development only.
 
 - **Scraping** (`POST /api/scrape`): collects new articles from the stored sources with Node.js `fetch`, falling back to [ScrapingAnt](https://scrapingant.com) for sites that block it.
+- **Analysis** (`POST /api/analyze`): Google Gemini, through the Vercel AI SDK, summarizes each stored article and estimates its sentiment and political framing.
 - **Sign-in** (`/sign-in`, `/sign-up`): Clerk authentication. The home page is public; article pages (`/news/[id]`) require an account.
 
 Most other buttons and links are visual only.
@@ -18,7 +19,6 @@ Most other buttons and links are visual only.
 ## Planned
 
 - Related articles with pgvector
-- Article analysis with the Vercel AI SDK and OpenAI
 - Hourly scraping and analysis run by Vercel Cron
 
 Political framing labels will always be presented as AI estimates, not objective fact.
@@ -39,7 +39,7 @@ In `.env.local`, set:
 - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the Clerk Dashboard
 - `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (the secret key) from the Supabase project settings. Never give the secret key a `NEXT_PUBLIC_` name: that prefix is for values the browser may see.
 
-For scraping, also set `BIASLY_ADMIN_SECRET` (any long random string) and, optionally, `SCRAPINGANT_API_KEY` (from a free [ScrapingAnt](https://scrapingant.com) account) for sites that block direct requests. The other variables are not used yet.
+For scraping, also set `BIASLY_ADMIN_SECRET` (any long random string) and, optionally, `SCRAPINGANT_API_KEY` (from a free [ScrapingAnt](https://scrapingant.com) account) for sites that block direct requests. For analysis, set `GOOGLE_AI_API_KEY` (from [Google AI Studio](https://aistudio.google.com/apikey)). The other variables are not used yet.
 
 Create the tables: paste [`supabase/schema.sql`](supabase/schema.sql) into the Supabase Dashboard's SQL Editor and run it. It is safe to run again.
 
@@ -82,6 +82,17 @@ The body is optional. Without it, every active source is scraped for up to 5 new
 
 Pages are fetched directly. When a site blocks that (status 401, 403, 429 or 503, or a bot-challenge page), the page is fetched through ScrapingAnt without a browser, spending at most 13 credits a run. The summary's `fallback` field shows the credits used and what is left for the month. Without the key, blocked pages are reported as failed.
 
+## Analysis
+
+With the server running, analyze every article that has no analysis yet:
+
+```bash
+curl -X POST http://localhost:3000/api/analyze \
+  -H "x-biasly-admin-secret: <your BIASLY_ADMIN_SECRET>"
+```
+
+An optional JSON body narrows the run: `{"limit": 5}` or `{"articleIds": ["<id>"]}`. Output that fails validation is retried once and otherwise not saved. A run stops starting new articles after four minutes and reports how many remain, so call it again to finish them.
+
 ## Built with
 
 Next.js 16, React 19, TypeScript and Tailwind CSS 4, with shadcn/ui conventions and Lucide icons.
@@ -94,7 +105,8 @@ Next.js 16, React 19, TypeScript and Tailwind CSS 4, with shadcn/ui conventions 
 | `components/` | UI, news and layout components |
 | `lib/supabase/` | Server-only database client, types and queries |
 | `lib/scraping/`, `lib/parsing/` | Page fetching; link and article extraction |
-| `lib/pipeline/` | Scrape orchestration and logging |
+| `lib/ai/` | Gemini model, output schema and article analysis |
+| `lib/pipeline/` | Scrape and analysis orchestration, logging |
 | `supabase/schema.sql` | Database tables, constraints and access rules |
 | `prompts/` | Implementation plans written before each feature |
 | `AGENTS.md` | Product rules and architecture for AI coding agents |

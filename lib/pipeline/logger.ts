@@ -12,23 +12,29 @@ export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Console only, for the detail of a run. */
-export function logProgress(message: string) {
-  console.log(`[scrape] ${message}`);
-}
+export function createLogger(scope: "scrape" | "analyze") {
+  return {
+    /** Console only, for the detail of a run. */
+    progress(message: string) {
+      console.log(`[${scope}] ${message}`);
+    },
 
-/** Console and the `logs` table. Never throws. */
-export async function recordLog(
-  level: LogLevel,
-  event: string,
-  message: string,
-  context: Json = {},
-) {
-  CONSOLE[level](`[scrape] ${message}`);
+    /** Console and the `logs` table. Never throws. */
+    async record(
+      level: LogLevel,
+      event: string,
+      message: string,
+      context: Json = {},
+    ) {
+      CONSOLE[level](`[${scope}] ${message}`);
 
-  try {
-    await insertLog({ level, event, message, context });
-  } catch (error) {
-    console.error(`[scrape] could not save a log: ${errorMessage(error)}`);
-  }
+      try {
+        await insertLog({ level, event, message, context });
+      } catch (error) {
+        console.error(
+          `[${scope}] could not save a log: ${errorMessage(error)}`,
+        );
+      }
+    },
+  };
 }

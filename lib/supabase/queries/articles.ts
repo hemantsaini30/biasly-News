@@ -143,16 +143,13 @@ export async function insertArticle(
 }
 
 /**
- * Articles with no analysis row, oldest first. All of them unless `limit` is
- * given. `analyzed_at` is not trusted: it survives if an analysis is deleted.
+ * Ids of the articles with no analysis row, oldest first. `analyzed_at` is not
+ * trusted: it survives if an analysis is deleted.
  */
-export async function getPendingArticles(
-  limit = Number.POSITIVE_INFINITY,
-): Promise<PendingArticle[]> {
+export async function getPendingArticleIds(): Promise<string[]> {
   const ids: string[] = [];
 
-  // Find the ids first, so article bodies are only downloaded when needed.
-  for (let from = 0; ids.length < limit; ) {
+  for (let from = 0; ; ) {
     const { data, error } = await getSupabase()
       .from("articles")
       .select("id, article_analyses(article_id)")
@@ -160,18 +157,23 @@ export async function getPendingArticles(
       .order("id")
       .range(from, from + PAGE_SIZE - 1);
 
-    if (error) throw queryError("getPendingArticles", error);
-    if (data.length === 0) break;
+    if (error) throw queryError("getPendingArticleIds", error);
+    if (data.length === 0) return ids;
 
     for (const row of data) {
       if (row.article_analyses === null) ids.push(row.id);
     }
     from += data.length;
   }
+}
 
-  const pending: PendingArticle[] = [];
+/** The text of the given articles, to analyze them. */
+export async function getArticlesForAnalysis(
+  ids: string[],
+): Promise<PendingArticle[]> {
+  const articles: PendingArticle[] = [];
 
-  for (const batch of chunk(ids.slice(0, limit), IN_FILTER_SIZE)) {
+  for (const batch of chunk(ids, IN_FILTER_SIZE)) {
     const { data, error } = await getSupabase()
       .from("articles")
       .select("id, title, raw_text")
@@ -179,9 +181,9 @@ export async function getPendingArticles(
       .order("scraped_at")
       .order("id");
 
-    if (error) throw queryError("getPendingArticles", error);
-    pending.push(...data);
+    if (error) throw queryError("getArticlesForAnalysis", error);
+    articles.push(...data);
   }
 
-  return pending;
+  return articles;
 }

@@ -69,7 +69,7 @@ Use them for:
 - `node_modules/next/dist/docs/`: Next.js, routing, server/client boundaries, API routes, UI patterns
 - `clerk`: authentication and protected routes
 - `supabase`: schema, migrations, queries, service role usage, dedupe, logs, pgvector
-- `ai-sdk`: Vercel AI SDK and OpenAI provider usage, model calls, AI analysis output handling
+- `ai-sdk`: Vercel AI SDK and Google (Gemini) provider usage, model calls, AI analysis output handling
 
 Do not invent new skills.
 
@@ -135,7 +135,7 @@ Use:
 - ScrapingAnt (fallback only)
 - Cheerio
 - Vercel AI SDK
-- OpenAI provider
+- Google provider (Gemini) for analysis
 - Zod
 - Tailwind CSS
 - shadcn/ui
@@ -559,7 +559,7 @@ Never expose to browser code:
 
 - Supabase service role key
 - ScrapingAnt API key
-- OpenAI credentials
+- Google AI and OpenAI credentials
 - scheduler/admin secrets
 
 Never run from browser code:
@@ -583,7 +583,8 @@ Canonical list lives in `.env.example`. Only `NEXT_PUBLIC_*` values may reach br
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY`                                               | Supabase anon key                                                                       | client + server |
 | `SUPABASE_SERVICE_ROLE_KEY`                                                   | Service-role DB access for writes and pipeline reads                                    | server only     |
 | `SCRAPINGANT_API_KEY`                                                         | Optional; ScrapingAnt fallback for blocked pages                                        | server only     |
-| `OPENAI_API_KEY`                                                              | AI analysis and `text-embedding-3-small`                                                | server only     |
+| `GOOGLE_AI_API_KEY`                                                           | AI article analysis (Gemini)                                                            | server only     |
+| `OPENAI_API_KEY`                                                              | `text-embedding-3-small` (section 20, not used yet)                                     | server only     |
 | `BIASLY_ADMIN_SECRET`                                                         | Shared secret for `x-biasly-admin-secret` on action routes (section 15)                 | server only     |
 | `ANALYSIS_BATCH_SIZE`                                                         | Optional; articles analyzed per batch (default 5)                                       | server only     |
 | `CRON_SECRET`                                                                 | Protects `GET /api/cron/pipeline`; injected by Vercel, not in `.env.local` (section 18) | server only     |
