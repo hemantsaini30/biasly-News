@@ -2,6 +2,8 @@
 
 **AI-powered news analysis.** biasly collects articles from configured news sources, analyzes each one with Google Gemini, and shows readers its sentiment and political framing next to the story.
 
+**[Live demo](https://biasly-news-alpha.vercel.app)** · [Screenshots](#screenshots) · [Getting started](#getting-started) · [Deployment](#deployment)
+
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-20232A?logo=react&logoColor=61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -10,8 +12,11 @@
 
 > Political framing is an **AI estimate**, not an objective judgement.
 
+![biasly home page: news cards with sentiment, framing label, left, center and right split, and confidence](docs/screenshots/home.jpg)
+
 ## Contents
 
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [How it works](#how-it-works)
 - [Tech stack](#tech-stack)
@@ -20,6 +25,28 @@
 - [Deployment](#deployment)
 - [Security](#security)
 - [Project structure](#project-structure)
+
+## Screenshots
+
+### Article analysis
+
+The article sits beside its framing estimate, confidence and AI summary.
+
+![Article page with bias analysis and AI summary panels](docs/screenshots/article.jpg)
+
+### Framing details and related stories
+
+Framing notes, loaded terms and similar stories matched with pgvector.
+
+![Framing notes, loaded terms and related stories](docs/screenshots/article-framing.jpg)
+
+### Mobile
+
+| News feed | Article |
+| :---: | :---: |
+| <img src="docs/screenshots/home-mobile.jpg" alt="News feed on a phone" width="300"> | <img src="docs/screenshots/article-mobile.jpg" alt="Article page on a phone" width="300"> |
+
+<sub>Headlines and photos in the screenshots belong to their publishers.</sub>
 
 ## Features
 
@@ -166,12 +193,14 @@ An optional body narrows the run: `{"limit": 5}` or `{"articleIds": ["<id>"]}`. 
 
 ## Deployment
 
-The app is built for Vercel.
+The app is built for Vercel and runs at [biasly-news-alpha.vercel.app](https://biasly-news-alpha.vercel.app). The demo uses a Clerk development instance, so sign-in shows a "Development mode" notice.
 
 1. Import the repository into Vercel.
-2. Add the variables above to the project.
+2. Add the variables above to the project. Add them to the Preview environment too if you want branch previews to build.
 3. Add `CRON_SECRET` (16 or more random characters) in the Vercel project settings only, not in `.env.local`.
-4. Deploy.
+4. Deploy. With the repository connected, every push to `main` deploys to production.
+
+Clerk production keys require a domain you own. On a `*.vercel.app` address, use development keys.
 
 [`vercel.json`](vercel.json) runs `/api/cron/pipeline` once a day within the 06:00 UTC hour, which is the most frequent schedule the Hobby plan allows. Cron jobs run on production deployments only; use **Settings → Cron Jobs → Run** to trigger one by hand.
 
@@ -199,6 +228,7 @@ curl http://localhost:3000/api/cron/pipeline
 | `lib/pipeline/` | Scrape and analysis orchestration, logging |
 | `lib/supabase/` | Server-only database client, types and queries |
 | `supabase/schema.sql` | Tables, indexes, functions and access rules |
+| `docs/screenshots/` | Images used in this README |
 | `prompts/` | Implementation plans for each feature |
 | `AGENTS.md` | Product rules and architecture for AI coding agents |
 
