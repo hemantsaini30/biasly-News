@@ -1,11 +1,11 @@
 import "server-only";
 import type { NewsCardArticle } from "@/components/news/news-card";
+import { HOME_PAGE_SIZE } from "@/lib/news/pagination";
 import type { ArticleDetail, RelatedArticle } from "@/lib/news/types";
 import { isDuplicate, queryError } from "@/lib/supabase/errors";
 import { getSupabase } from "@/lib/supabase/server";
 import type { ArticleRow, NewArticle } from "@/lib/supabase/types";
 
-const HOME_ARTICLE_LIMIT = 30;
 /** Keeps `.in()` filters, and so request URLs, short. */
 const IN_FILTER_SIZE = 15;
 /** At most the Data API's default row limit. */
@@ -53,23 +53,43 @@ function chunk<T>(items: T[], size: number) {
   );
 }
 
-/** Newest analyzed articles, for the home feed. */
-export async function getHomeArticles(): Promise<NewsCardArticle[]> {
+/**
+ * One page of analyzed articles, newest first, for the home feed. A page past
+ * the end gives the last one.
+ */
+export async function getHomeArticles(requestedPage: number): Promise<{
+  articles: NewsCardArticle[];
+  page: number;
+  totalPages: number;
+}> {
+  // Counted first: the Data API rejects a range that starts past the end.
+  const { count, error: countError } = await getSupabase()
+    .from("articles")
+    .select(CARD_COLUMNS, { count: "exact", head: true })
+    .not("analyzed_at", "is", null);
+
+  if (countError) throw queryError("getHomeArticles", countError);
+
+  const totalPages = Math.max(1, Math.ceil((count ?? 0) / HOME_PAGE_SIZE));
+  const page = Math.min(requestedPage, totalPages);
+  const from = (page - 1) * HOME_PAGE_SIZE;
+
   const { data, error } = await getSupabase()
     .from("articles")
     .select(CARD_COLUMNS)
     .not("analyzed_at", "is", null)
     .order("published_at", { ascending: false })
     .order("id")
-    .limit(HOME_ARTICLE_LIMIT);
+    .range(from, from + HOME_PAGE_SIZE - 1);
 
   if (error) throw queryError("getHomeArticles", error);
 
-  return data.map(({ sources, article_analyses, ...article }) => ({
+  const articles = data.map(({ sources, article_analyses, ...article }) => ({
     ...article,
     ...article_analyses,
     source_name: sources.name,
   }));
+  return { articles, page, totalPages };
 }
 
 /**

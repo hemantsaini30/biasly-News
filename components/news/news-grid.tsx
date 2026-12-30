@@ -1,3 +1,5 @@
+import { HOME_PAGE_SIZE } from "@/lib/news/pagination";
+
 /** Shared by the feed and its skeleton so nothing moves when cards arrive. */
 export const newsGridClass = "mt-5 grid gap-7 sm:grid-cols-2 lg:grid-cols-3";
 
@@ -20,7 +22,7 @@ export function NewsGridSkeleton() {
   return (
     <div role="status" className={newsGridClass}>
       <span className="sr-only">Loading news</span>
-      {Array.from({ length: 6 }, (_, index) => (
+      {Array.from({ length: HOME_PAGE_SIZE }, (_, index) => (
         <CardSkeleton key={index} />
       ))}
     </div>

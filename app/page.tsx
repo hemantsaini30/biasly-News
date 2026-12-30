@@ -5,10 +5,12 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { LoadErrorBoundary } from "@/components/news/load-error";
 import { NewsCard } from "@/components/news/news-card";
 import { newsGridClass, NewsGridSkeleton } from "@/components/news/news-grid";
+import { Pagination } from "@/components/news/pagination";
 import { Container } from "@/components/ui/container";
+import { parsePage } from "@/lib/news/pagination";
 import { getHomeArticles } from "@/lib/supabase/queries/articles";
 
-export default function HomePage() {
+export default function HomePage({ searchParams }: PageProps<"/">) {
   return (
     <>
       <SiteHeader />
@@ -18,7 +20,7 @@ export default function HomePage() {
           <h1 className="text-[1.75rem] leading-tight font-bold">Top News</h1>
           <LoadErrorBoundary className="mt-5">
             <Suspense fallback={<NewsGridSkeleton />}>
-              <NewsFeed />
+              <NewsFeed searchParams={searchParams} />
             </Suspense>
           </LoadErrorBoundary>
         </Container>
@@ -29,10 +31,15 @@ export default function HomePage() {
   );
 }
 
-async function NewsFeed() {
+async function NewsFeed({
+  searchParams,
+}: Pick<PageProps<"/">, "searchParams">) {
   // Read at request time, so new articles show and the build needs no database.
   await connection();
-  const articles = await getHomeArticles();
+  const { page: requested } = await searchParams;
+  const { articles, page, totalPages } = await getHomeArticles(
+    parsePage(requested),
+  );
 
   if (articles.length === 0) {
     return (
@@ -43,12 +50,15 @@ async function NewsFeed() {
   }
 
   return (
-    <ul className={newsGridClass}>
-      {articles.map((article, index) => (
-        <li key={article.id}>
-          <NewsCard article={article} eager={index < 3} />
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className={newsGridClass}>
+        {articles.map((article, index) => (
+          <li key={article.id}>
+            <NewsCard article={article} eager={index < 3} />
+          </li>
+        ))}
+      </ul>
+      <Pagination page={page} totalPages={totalPages} />
+    </>
   );
 }
