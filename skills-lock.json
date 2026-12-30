@@ -174,13 +174,6 @@
       "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
       "source": "supabase/agent-skills",
       "sourceType": "github"
-    },
-    "web-scraper-api": {
-      "commit": "67082b3841c6142b4162be672c9cb22bd0b5d4d0",
-      "computedHash": "14619d557fa7ebf4924eee21bee4df33622b7aedc90811c08feef190086e162e",
-      "skillPath": "skills/web-scraper-api/SKILL.md",
-      "source": "oxylabs/agent-skills",
-      "sourceType": "github"
     }
   },
   "version": 2
