@@ -1,26 +1,80 @@
 # biasly News
 
-An AI-powered news analysis website: it will collect articles from configured sources, analyze them, and show readers each story's sentiment and political framing.
+**AI-powered news analysis.** biasly collects articles from configured news sources, analyzes each one with Google Gemini, and shows readers its sentiment and political framing next to the story.
 
-> **Work in progress.** The user interface, sign-in and database exist. Articles can be scraped and analyzed on demand, and the home page shows only analyzed articles.
+![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-20232A?logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-pgvector-3FCF8E?logo=supabase&logoColor=white)
 
-## What works today
+> Political framing is an **AI estimate**, not an objective judgement.
 
-- **Home page** (`/`): header, topic bar, the newest 30 analyzed articles from Supabase and a footer, responsive down to 360px. Each card shows sentiment, AI-estimated framing, left / center / right percentages and confidence.
-- **Article page** (`/news/[id]`): the article text with its summary, framing estimate, framing notes and loaded terms.
-- **Design system** (`/design-system`): colors, type and components. Available in development only.
+## Contents
 
-- **Scraping** (`POST /api/scrape`): collects new articles from the stored sources with Node.js `fetch`, falling back to [ScrapingAnt](https://scrapingant.com) for sites that block it.
-- **Analysis** (`POST /api/analyze`): Google Gemini, through the Vercel AI SDK, summarizes each stored article and estimates its sentiment and political framing.
-- **Sign-in** (`/sign-in`, `/sign-up`): Clerk authentication. The home page is public; article pages (`/news/[id]`) require an account.
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Running the pipeline](#running-the-pipeline)
+- [Deployment](#deployment)
+- [Security](#security)
+- [Project structure](#project-structure)
 
-Most other buttons and links are visual only.
+## Features
 
-Political framing labels will always be presented as AI estimates, not objective fact.
+- **News feed**: analyzed articles, newest first, 9 per page. Each card shows sentiment, framing label, left / center / right split and confidence.
+- **Article analysis**: full text with a neutral summary, framing estimate, framing notes, loaded terms and a disclaimer.
+- **Related articles**: up to five similar stories, matched by embedding similarity with pgvector.
+- **Authentication**: Clerk sign-in. The feed is public; article pages require an account.
+- **Automated ingestion**: a daily Vercel Cron job scrapes active sources and analyzes new articles.
+- **Quality gate**: only real articles with a body, image and publish date are stored, with URL deduplication.
+- **Responsive UI**: works down to 360px.
 
-## Run it locally
+The newsletter banner and some navigation links are visual only.
 
-You need Node.js 22 or newer, a [Clerk](https://clerk.com) application and a [Supabase](https://supabase.com) project.
+## How it works
+
+```mermaid
+flowchart LR
+    C[Vercel Cron<br/>or manual POST] --> S[Scrape<br/>fetch, ScrapingAnt fallback]
+    S --> P[Parse and validate<br/>Cheerio]
+    P --> DB[(Supabase<br/>Postgres + pgvector)]
+    DB --> A[Analyze and embed<br/>Gemini]
+    A --> DB
+    DB --> W[Next.js web app]
+```
+
+1. **Scrape.** Story links are read from each active source's homepage. Non-article pages and already stored URLs are skipped.
+2. **Validate.** Each article page is cleaned and checked before it is inserted. Scraping only ever adds articles.
+3. **Analyze.** Every article without an analysis is summarized and scored by `gemini-3.5-flash-lite`. The output is validated with Zod, retried once if invalid, and otherwise not saved.
+4. **Embed.** `gemini-embedding-001` produces a 1536-dimension vector for similarity search.
+5. **Publish.** An article appears on the site once its analysis and embedding are both saved.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Framework | Next.js 16 (App Router), React 19, TypeScript |
+| Styling | Tailwind CSS 4, shadcn/ui conventions, Lucide icons |
+| Authentication | Clerk |
+| Database | Supabase (Postgres, pgvector) |
+| AI | Vercel AI SDK, Google Gemini |
+| Scraping | Node.js `fetch`, ScrapingAnt fallback, Cheerio |
+| Validation | Zod |
+| Scheduling | Vercel Cron |
+
+## Getting started
+
+### Prerequisites
+
+- Node.js 22 or newer
+- A [Clerk](https://clerk.com) application
+- A [Supabase](https://supabase.com) project
+- A [Google AI Studio](https://aistudio.google.com/apikey) API key
+- Optional: a [ScrapingAnt](https://scrapingant.com) API key, for sites that block direct requests
+
+### Installation
 
 ```bash
 git clone https://github.com/hemantsaini30/biasly-News.git
@@ -29,34 +83,28 @@ npm install
 cp .env.example .env.local
 ```
 
-In `.env.local`, set:
+### Environment variables
 
-- `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the Clerk Dashboard
-- `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (the secret key) from the Supabase project settings. Never give the secret key a `NEXT_PUBLIC_` name: that prefix is for values the browser may see.
+Fill in `.env.local`:
 
-For scraping, also set `BIASLY_ADMIN_SECRET` (any long random string) and, optionally, `SCRAPINGANT_API_KEY` (from a free [ScrapingAnt](https://scrapingant.com) account) for sites that block direct requests. For analysis, set `GOOGLE_AI_API_KEY` (from [Google AI Studio](https://aistudio.google.com/apikey)). The other variables are not used yet.
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Yes | Clerk publishable key |
+| `CLERK_SECRET_KEY` | Yes | Clerk server key |
+| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-only database access |
+| `GOOGLE_AI_API_KEY` | For analysis | Gemini analysis and embeddings |
+| `BIASLY_ADMIN_SECRET` | For manual runs | Any long random string |
+| `SCRAPINGANT_API_KEY` | No | Fallback for blocked pages |
+| `ANALYSIS_BATCH_SIZE` | No | Articles per analysis batch (default 5) |
 
-Create the tables: paste [`supabase/schema.sql`](supabase/schema.sql) into the Supabase Dashboard's SQL Editor and run it. It is safe to run again.
+Keep the Clerk sign-in and sign-up URL values that `.env.example` already provides.
 
-Then start the server:
+### Database setup
 
-```bash
-npm run dev
-```
+Run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase Dashboard's SQL Editor. It enables pgvector, creates the tables and access rules, and is safe to run again.
 
-Then open [http://localhost:3000](http://localhost:3000).
-
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Start the development server |
-| `npm run build` | Create a production build |
-| `npm run start` | Serve the production build |
-| `npm run typecheck` | Check TypeScript types |
-| `npm run lint` | Run ESLint |
-
-## Scraping
-
-Add the sources to scrape in the Supabase SQL Editor. Each one needs a name and the address of its homepage:
+Then add at least one source, using the address of its homepage:
 
 ```sql
 insert into public.sources (name, listing_url)
@@ -64,7 +112,37 @@ values ('<name>', '<homepage URL>')
 on conflict (name) do nothing;
 ```
 
-With the server running, start a scrape and watch the server's terminal for progress:
+### Start the app
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000). The feed stays empty until you have scraped and analyzed some articles.
+
+### Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the development server |
+| `npm run build` | Create a production build |
+| `npm run start` | Serve the production build |
+| `npm run typecheck` | Check TypeScript types |
+| `npm run lint` | Run ESLint |
+
+## Running the pipeline
+
+Progress is logged in the terminal running the server.
+
+### API reference
+
+| Endpoint | Auth | Description |
+| --- | --- | --- |
+| `POST /api/scrape` | `x-biasly-admin-secret` header | Collect new articles |
+| `POST /api/analyze` | `x-biasly-admin-secret` header | Analyze and embed pending articles |
+| `GET /api/cron/pipeline` | `Authorization: Bearer <CRON_SECRET>` | Scrape, then analyze (Vercel Cron only) |
+
+### Scrape
 
 ```bash
 curl -X POST http://localhost:3000/api/scrape \
@@ -73,47 +151,55 @@ curl -X POST http://localhost:3000/api/scrape \
   -d '{"sources":["<name>"],"limitPerSource":2}'
 ```
 
-The body is optional. Without it, every active source is scraped for up to 5 new articles each; the maximum is 20. The response is a summary of what was found, skipped, rejected and stored. Articles are only ever added.
+The body is optional. By default every active source is scraped for up to 5 new articles (maximum 20). The response summarizes what was found, skipped, rejected and stored.
 
-Pages are fetched directly. When a site blocks that (status 401, 403, 429 or 503, or a bot-challenge page), the page is fetched through ScrapingAnt without a browser, spending at most 13 credits a run. The summary's `fallback` field shows the credits used and what is left for the month. Without the key, blocked pages are reported as failed.
+Pages are fetched directly. If a site blocks the request (401, 403, 429, 503 or a bot-challenge page), ScrapingAnt is used without a browser, capped at 13 credits per run.
 
-## Analysis
-
-With the server running, analyze every article that has no analysis yet:
+### Analyze
 
 ```bash
 curl -X POST http://localhost:3000/api/analyze \
   -H "x-biasly-admin-secret: <your BIASLY_ADMIN_SECRET>"
 ```
 
-An optional JSON body narrows the run: `{"limit": 5}` or `{"articleIds": ["<id>"]}`. Output that fails validation is retried once and otherwise not saved. A run stops starting new articles after four minutes and reports how many remain, so call it again to finish them.
+An optional body narrows the run: `{"limit": 5}` or `{"articleIds": ["<id>"]}`. A run stops starting new articles after four minutes and reports how many remain; call it again to finish.
 
-## Automatic runs
+## Deployment
 
-[`vercel.json`](vercel.json) has Vercel Cron call `GET /api/cron/pipeline` once a day, within the 06:00 UTC hour. It scrapes every active source, then analyzes every pending article. Once a day is the most the Hobby plan allows.
+The app is built for Vercel.
 
-Before deploying, add the variables from `.env.example` and a `CRON_SECRET` (16 or more random characters) to the Vercel project. Cron jobs run on production deployments only; **Settings → Cron Jobs → Run** starts one by hand.
+1. Import the repository into Vercel.
+2. Add the variables above to the project.
+3. Add `CRON_SECRET` (16 or more random characters) in the Vercel project settings only, not in `.env.local`.
+4. Deploy.
 
-The route refuses requests without that secret, except under `npm run dev`:
+[`vercel.json`](vercel.json) runs `/api/cron/pipeline` once a day within the 06:00 UTC hour, which is the most frequent schedule the Hobby plan allows. Cron jobs run on production deployments only; use **Settings → Cron Jobs → Run** to trigger one by hand.
+
+Under `npm run dev` the cron route skips the secret check, so you can test it locally:
 
 ```bash
 curl http://localhost:3000/api/cron/pipeline
 ```
 
-## Built with
+## Security
 
-Next.js 16, React 19, TypeScript and Tailwind CSS 4, with shadcn/ui conventions and Lucide icons.
+- Only `NEXT_PUBLIC_*` variables reach the browser. Never give a secret that prefix.
+- Scraping, AI calls and database writes run on the server only.
+- Row level security is enabled on every table with no public policies.
+- Action routes require a shared secret sent as a header, never in the URL.
 
-## Project layout
+## Project structure
 
 | Path | Contents |
 | --- | --- |
-| `app/` | Pages, layout and design tokens (`globals.css`) |
-| `components/` | UI, news and layout components |
-| `lib/supabase/` | Server-only database client, types and queries |
+| `app/` | Pages, API routes and design tokens |
+| `components/` | Layout, news and UI components |
 | `lib/scraping/`, `lib/parsing/` | Page fetching; link and article extraction |
-| `lib/ai/` | Gemini model, output schema and article analysis |
+| `lib/ai/` | Gemini models, output schema, analysis and embeddings |
 | `lib/pipeline/` | Scrape and analysis orchestration, logging |
-| `supabase/schema.sql` | Database tables, constraints and access rules |
-| `prompts/` | Implementation plans written before each feature |
+| `lib/supabase/` | Server-only database client, types and queries |
+| `supabase/schema.sql` | Tables, indexes, functions and access rules |
+| `prompts/` | Implementation plans for each feature |
 | `AGENTS.md` | Product rules and architecture for AI coding agents |
+
+A design system preview is available at `/design-system` in development only.
