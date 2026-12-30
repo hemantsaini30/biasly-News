@@ -1,6 +1,6 @@
 import "server-only";
 import type { NewsCardArticle } from "@/components/news/news-card";
-import type { ArticleDetail } from "@/lib/news/types";
+import type { ArticleDetail, RelatedArticle } from "@/lib/news/types";
 import { isDuplicate, queryError } from "@/lib/supabase/errors";
 import { getSupabase } from "@/lib/supabase/server";
 import type { ArticleRow, NewArticle } from "@/lib/supabase/types";
@@ -30,11 +30,18 @@ const DETAIL_COLUMNS = `
   article_analyses!inner(
     sentiment_label, bias_label,
     left_percentage, center_percentage, right_percentage, confidence,
-    summary, sentiment_score, framing_notes, loaded_terms, disclaimer
+    summary, sentiment_score, framing_notes, loaded_terms, disclaimer,
+    embedding
   )
 ` as const;
 
 export type PendingArticle = Pick<ArticleRow, "id" | "title" | "raw_text">;
+
+export type PendingArticleRef = {
+  id: string;
+  /** Only the embedding is missing. */
+  hasAnalysis: boolean;
+};
 
 export type InsertArticleResult =
   | { status: "inserted"; id: string }
@@ -65,8 +72,13 @@ export async function getHomeArticles(): Promise<NewsCardArticle[]> {
   }));
 }
 
-/** `null` when the article is unknown or not analyzed yet. */
-export async function getArticleById(id: string): Promise<ArticleDetail | null> {
+/**
+ * `null` when the article is unknown or not analyzed yet. The embedding is kept
+ * apart from the article, so it is not handed to the page's components.
+ */
+export async function getArticleById(
+  id: string,
+): Promise<{ article: ArticleDetail; embedding: string | null } | null> {
   if (!UUID_PATTERN.test(id)) return null;
 
   const { data, error } = await getSupabase()
@@ -82,12 +94,31 @@ export async function getArticleById(id: string): Promise<ArticleDetail | null> 
   const { sources, article_analyses, analyzed_at, ...article } = data;
   if (!analyzed_at) return null;
 
+  const { embedding, ...analysis } = article_analyses;
+
   return {
-    ...article,
-    ...article_analyses,
-    analyzed_at,
-    source_name: sources.name,
+    article: {
+      ...article,
+      ...analysis,
+      analyzed_at,
+      source_name: sources.name,
+    },
+    embedding,
   };
+}
+
+/** The most similar analyzed articles, closest first. */
+export async function getRelatedArticles(
+  articleId: string,
+  embedding: string,
+): Promise<RelatedArticle[]> {
+  const { data, error } = await getSupabase().rpc("match_related_articles", {
+    p_article_id: articleId,
+    p_embedding: embedding,
+  });
+
+  if (error) throw queryError("getRelatedArticles", error);
+  return data;
 }
 
 /** Public on the home cards, so page metadata may read it before sign-in. */
@@ -142,12 +173,33 @@ export async function insertArticle(
   return { status: "inserted", id: data.id };
 }
 
+/** Ids of the analyses saved without an embedding. */
+async function getUnembeddedIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+
+  for (let from = 0; ; ) {
+    const { data, error } = await getSupabase()
+      .from("article_analyses")
+      .select("article_id")
+      .is("embedding", null)
+      .order("article_id")
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw queryError("getUnembeddedIds", error);
+    if (data.length === 0) return ids;
+
+    for (const row of data) ids.add(row.article_id);
+    from += data.length;
+  }
+}
+
 /**
- * Ids of the articles with no analysis row, oldest first. `analyzed_at` is not
- * trusted: it survives if an analysis is deleted.
+ * Articles with no analysis row or no embedding, oldest first. `analyzed_at` is
+ * not trusted: it survives if an analysis is deleted.
  */
-export async function getPendingArticleIds(): Promise<string[]> {
-  const ids: string[] = [];
+export async function getPendingArticles(): Promise<PendingArticleRef[]> {
+  const unembedded = await getUnembeddedIds();
+  const pending: PendingArticleRef[] = [];
 
   for (let from = 0; ; ) {
     const { data, error } = await getSupabase()
@@ -157,11 +209,14 @@ export async function getPendingArticleIds(): Promise<string[]> {
       .order("id")
       .range(from, from + PAGE_SIZE - 1);
 
-    if (error) throw queryError("getPendingArticleIds", error);
-    if (data.length === 0) return ids;
+    if (error) throw queryError("getPendingArticles", error);
+    if (data.length === 0) return pending;
 
     for (const row of data) {
-      if (row.article_analyses === null) ids.push(row.id);
+      const hasAnalysis = row.article_analyses !== null;
+      if (!hasAnalysis || unembedded.has(row.id)) {
+        pending.push({ id: row.id, hasAnalysis });
+      }
     }
     from += data.length;
   }

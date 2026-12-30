@@ -36,11 +36,14 @@ export type AnalyzeOptions = {
 export type AnalyzeSummary = {
   status: RunStatus;
   pendingFound: number;
+  /** New analyses saved. */
   analyzed: number;
+  /** Embeddings saved, for new and earlier analyses. */
+  embedded: number;
   /** Requested articles that were not pending, and analyses saved meanwhile. */
   skipped: number;
   failed: number;
-  /** Still pending when the run ended. */
+  /** Still without an analysis or embedding when the run ended. */
   remaining: number;
   batches: number;
   model: string;

@@ -11,6 +11,11 @@
 
 begin;
 
+-- pgvector. The cast loads the library, which lets the function below set
+-- `ivfflat.probes` when this file is run again.
+create extension if not exists vector with schema extensions;
+select '[1]'::extensions.vector;
+
 -- ---------------------------------------------------------------------------
 -- Tables
 -- ---------------------------------------------------------------------------
@@ -79,6 +84,10 @@ create table if not exists public.logs (
   created_at timestamptz not null default now()
 );
 
+-- For related articles. Null until the article is embedded.
+alter table public.article_analyses
+  add column if not exists embedding extensions.vector(1536);
+
 -- ---------------------------------------------------------------------------
 -- Indexes (primary keys and unique constraints already have their own)
 -- ---------------------------------------------------------------------------
@@ -93,8 +102,12 @@ create index if not exists articles_analyzed_published_at_idx
 create index if not exists logs_created_at_idx
   on public.logs (created_at desc);
 
+create index if not exists article_analyses_embedding_idx
+  on public.article_analyses
+  using ivfflat (embedding extensions.vector_cosine_ops) with (lists = 10);
+
 -- ---------------------------------------------------------------------------
--- Saving an analysis marks its article analyzed, in the same transaction
+-- Saving an embedding marks its article analyzed, in the same transaction
 -- ---------------------------------------------------------------------------
 
 create or replace function public.set_article_analyzed_at()
@@ -105,7 +118,7 @@ set search_path = ''
 as $$
 begin
   update public.articles
-  set analyzed_at = now()
+  set analyzed_at = coalesce(analyzed_at, now())
   where id = new.article_id;
 
   return new;
@@ -116,8 +129,53 @@ revoke execute on function public.set_article_analyzed_at()
   from public, anon, authenticated;
 
 create or replace trigger article_analyses_set_analyzed_at
-  after insert on public.article_analyses
-  for each row execute function public.set_article_analyzed_at();
+  after insert or update of embedding on public.article_analyses
+  for each row
+  when (new.embedding is not null)
+  execute function public.set_article_analyzed_at();
+
+-- ---------------------------------------------------------------------------
+-- Related articles: nearest embeddings by cosine distance
+-- ---------------------------------------------------------------------------
+
+-- Probing all 10 lists searches every row. With few rows the default of one
+-- list would return too few matches.
+create or replace function public.match_related_articles(
+  p_article_id uuid,
+  p_embedding extensions.vector(1536),
+  p_limit integer default 5
+)
+returns table (
+  id uuid,
+  title text,
+  source_name text,
+  image_url text,
+  published_at timestamptz,
+  raw_text text
+)
+language sql
+stable
+security invoker
+set search_path = ''
+set ivfflat.probes = 10
+as $$
+  select a.id, a.title, s.name, a.image_url, a.published_at, a.raw_text
+  from public.article_analyses as aa
+  join public.articles as a on a.id = aa.article_id
+  join public.sources as s on s.id = a.source_id
+  where aa.embedding is not null
+    and a.analyzed_at is not null
+    and a.id <> p_article_id
+  order by aa.embedding operator(extensions.<=>) p_embedding
+  limit least(greatest(p_limit, 0), 5);
+$$;
+
+revoke execute on function
+  public.match_related_articles(uuid, extensions.vector, integer)
+  from public, anon, authenticated;
+grant execute on function
+  public.match_related_articles(uuid, extensions.vector, integer)
+  to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Access

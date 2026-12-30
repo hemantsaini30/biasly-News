@@ -6,6 +6,7 @@ import { cache, Suspense } from "react";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { AiSummaryCard } from "@/components/news/ai-summary-card";
+import { ArticleBody } from "@/components/news/article-body";
 import { ArticleHeading } from "@/components/news/article-heading";
 import {
   ArticleSkeleton,
@@ -16,13 +17,18 @@ import { BiasDistribution } from "@/components/news/bias-distribution";
 import { FramingDetailsCard } from "@/components/news/framing-details-card";
 import { LoadErrorBoundary } from "@/components/news/load-error";
 import { NewsletterBanner } from "@/components/news/newsletter-banner";
+import { RelatedArticles } from "@/components/news/related-articles";
 import { Container } from "@/components/ui/container";
 import {
   getArticleById,
   getArticleTitle,
+  getRelatedArticles,
 } from "@/lib/supabase/queries/articles";
 
 const getTitle = cache(getArticleTitle);
+
+/** Longer article bodies start collapsed. */
+const COLLAPSE_AFTER_CHARS = 1800;
 
 export async function generateMetadata({
   params,
@@ -68,10 +74,11 @@ async function ArticleContent({
   await auth.protect();
 
   const { id } = await params;
-  const article = await getArticleById(id);
-  if (!article) notFound();
+  const result = await getArticleById(id);
+  if (!result) notFound();
+  const { article, embedding } = result;
 
-  // DOM order is the small-screen order: article, then sidebar.
+  // DOM order is the small-screen order: article, sidebar, related stories.
   return (
     <div className={articleGridClass}>
       <article className="min-w-0 lg:pt-3">
@@ -94,10 +101,16 @@ async function ArticleContent({
           <BiasDistribution article={article} />
         </div>
 
-        <div className="mt-10 flex flex-col gap-6 text-body-lg sm:text-[1.125rem] sm:leading-[1.55]">
-          {article.raw_text.split("\n\n").map((paragraph, index) => (
-            <p key={index}>{paragraph}</p>
-          ))}
+        <div className="mt-10">
+          {/* Keyed so that another article starts collapsed again. */}
+          <ArticleBody
+            key={article.id}
+            collapsible={article.raw_text.length > COLLAPSE_AFTER_CHARS}
+          >
+            {article.raw_text.split("\n\n").map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
+          </ArticleBody>
         </div>
       </article>
 
@@ -109,6 +122,30 @@ async function ArticleContent({
         <AiSummaryCard article={article} />
         <FramingDetailsCard article={article} />
       </aside>
+
+      {embedding && (
+        <Suspense fallback={null}>
+          <RelatedStories articleId={article.id} embedding={embedding} />
+        </Suspense>
+      )}
     </div>
   );
+}
+
+/** A failure here hides the section and leaves the article readable. */
+async function RelatedStories({
+  articleId,
+  embedding,
+}: {
+  articleId: string;
+  embedding: string;
+}) {
+  const related = await getRelatedArticles(articleId, embedding).catch(
+    (error: unknown) => {
+      console.error(error);
+      return [];
+    },
+  );
+
+  return <RelatedArticles articles={related} className="lg:col-start-1" />;
 }

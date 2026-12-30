@@ -54,6 +54,8 @@ export type ArticleAnalysisRow = {
   disclaimer: string;
   model: string;
   created_at: string;
+  /** A pgvector value in its text form, `[0.1,0.2,...]`. */
+  embedding: string | null;
 };
 
 export type LogRow = {
@@ -76,7 +78,7 @@ export type NewArticle = Insert<
 
 export type NewArticleAnalysis = Insert<
   Omit<ArticleAnalysisRow, "bias_score">,
-  "created_at"
+  "created_at" | "embedding"
 >;
 
 export type NewLog = Insert<
@@ -144,7 +146,15 @@ export type Database = {
       logs: Table<LogRow, NewLog>;
     };
     Views: Record<never, never>;
-    Functions: Record<never, never>;
+    Functions: {
+      match_related_articles: {
+        Args: { p_article_id: string; p_embedding: string; p_limit?: number };
+        Returns: (Pick<
+          ArticleRow,
+          "id" | "title" | "image_url" | "published_at" | "raw_text"
+        > & { source_name: string })[];
+      };
+    };
     Enums: Record<never, never>;
     CompositeTypes: Record<never, never>;
   };

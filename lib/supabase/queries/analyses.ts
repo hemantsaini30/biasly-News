@@ -21,3 +21,18 @@ export async function saveArticleAnalysis(
 
   return { status: "saved" };
 }
+
+/** The database marks the article analyzed in the same transaction. */
+export async function saveArticleEmbedding(
+  articleId: string,
+  embedding: number[],
+): Promise<void> {
+  const { error } = await getSupabase()
+    .from("article_analyses")
+    .update({ embedding: JSON.stringify(embedding) })
+    .eq("article_id", articleId)
+    .select("article_id")
+    .single();
+
+  if (error) throw queryError("saveArticleEmbedding", error);
+}

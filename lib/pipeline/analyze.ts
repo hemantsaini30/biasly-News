@@ -1,18 +1,33 @@
-/** Analyzes every pending article (`AGENTS.md` 19). */
+/** Analyzes and embeds every pending article (`AGENTS.md` 19 and 20). */
 import "server-only";
-import { APICallError, RetryError, type LanguageModel } from "ai";
+import {
+  APICallError,
+  RetryError,
+  type EmbeddingModel,
+  type LanguageModel,
+} from "ai";
 import {
   analyzeArticle,
   isInvalidOutput,
   type AnalyzableArticle,
 } from "@/lib/ai/analyze-article";
-import { ANALYSIS_MODEL, getAnalysisModel } from "@/lib/ai/model";
+import { embedArticle } from "@/lib/ai/embed-article";
+import {
+  ANALYSIS_MODEL,
+  EMBEDDING_MODEL,
+  getAnalysisModel,
+  getEmbeddingModel,
+} from "@/lib/ai/model";
 import { createLogger, errorMessage } from "@/lib/pipeline/logger";
 import type { AnalyzeOptions, AnalyzeSummary } from "@/lib/pipeline/types";
-import { saveArticleAnalysis } from "@/lib/supabase/queries/analyses";
+import {
+  saveArticleAnalysis,
+  saveArticleEmbedding,
+} from "@/lib/supabase/queries/analyses";
 import {
   getArticlesForAnalysis,
-  getPendingArticleIds,
+  getPendingArticles,
+  type PendingArticleRef,
 } from "@/lib/supabase/queries/articles";
 
 const DEFAULT_BATCH_SIZE = 5;
@@ -27,6 +42,7 @@ const { progress, record } = createLogger("analyze");
 type Run = {
   summary: AnalyzeSummary;
   model: LanguageModel;
+  embeddingModel: EmbeddingModel;
   signal: AbortSignal;
   startedAt: number;
   /** Set when no further article can succeed in this run. */
@@ -39,7 +55,7 @@ function batchSize() {
 }
 
 /** A message that is safe to hand to the caller, and whether to stop the run. */
-function describeFailure(error: unknown) {
+function describeFailure(error: unknown, modelId: string) {
   if (isInvalidOutput(error)) {
     return { message: "The model returned invalid output", stop: false };
   }
@@ -59,7 +75,7 @@ function describeFailure(error: unknown) {
       return { message: "The model API key was refused", stop: true };
     }
     if (status === 404) {
-      return { message: `Model ${ANALYSIS_MODEL} is not available`, stop: true };
+      return { message: `Model ${modelId} is not available`, stop: true };
     }
     return { message: `Model request failed (${status ?? "no status"})`, stop: false };
   }
@@ -67,25 +83,40 @@ function describeFailure(error: unknown) {
   return { message: "Unexpected error. See the server log.", stop: false };
 }
 
-async function processArticle(article: AnalyzableArticle, run: Run) {
-  const { summary, model, signal } = run;
+async function processArticle(
+  article: AnalyzableArticle,
+  hasAnalysis: boolean,
+  run: Run,
+) {
+  const { summary, model, embeddingModel, signal } = run;
+  let modelId = ANALYSIS_MODEL;
 
   try {
-    const analysis = await analyzeArticle(article, model, signal);
-    const { status } = await saveArticleAnalysis(analysis);
+    if (!hasAnalysis) {
+      const analysis = await analyzeArticle(article, model, signal);
+      const { status } = await saveArticleAnalysis(analysis);
 
-    if (status === "duplicate") {
-      summary.skipped += 1;
-      progress(`already analyzed ${article.id}`);
-      return;
+      // Saved by another run, which also embeds it.
+      if (status === "duplicate") {
+        summary.skipped += 1;
+        progress(`already analyzed ${article.id}`);
+        return;
+      }
+      summary.analyzed += 1;
+      progress(`analyzed "${article.title}" (${analysis.bias_label})`);
     }
-    summary.analyzed += 1;
-    progress(`analyzed "${article.title}" (${analysis.bias_label})`);
+
+    // Saved apart from the analysis, so a failure here does not lose it.
+    modelId = EMBEDDING_MODEL;
+    const embedding = await embedArticle(article, embeddingModel, signal);
+    await saveArticleEmbedding(article.id, embedding);
+    summary.embedded += 1;
+    progress(`embedded "${article.title}"`);
   } catch (error) {
     // Cut off by the run deadline: the article just stays pending.
     if (signal.aborted) return;
 
-    const { message, stop } = describeFailure(error);
+    const { message, stop } = describeFailure(error, modelId);
     if (stop) run.stopReason ??= message;
     summary.failed += 1;
     summary.errors.push({ articleId: article.id, message });
@@ -102,13 +133,16 @@ function canStart(run: Run) {
   return !run.stopReason && Date.now() - run.startedAt < START_BUDGET_MS;
 }
 
-async function processBatch(ids: string[], run: Run) {
-  const queue = await getArticlesForAnalysis(ids);
+async function processBatch(batch: PendingArticleRef[], run: Run) {
+  const analyzed = new Set(
+    batch.filter((item) => item.hasAnalysis).map((item) => item.id),
+  );
+  const queue = await getArticlesForAnalysis(batch.map((item) => item.id));
   const worker = async () => {
     while (canStart(run)) {
       const article = queue.shift();
       if (!article) return;
-      await processArticle(article, run);
+      await processArticle(article, analyzed.has(article.id), run);
     }
   };
 
@@ -116,7 +150,9 @@ async function processBatch(ids: string[], run: Run) {
 }
 
 function finalStatus({ summary, stopReason }: Run): AnalyzeSummary["status"] {
-  if (summary.analyzed === 0 && summary.failed > 0) return "failed";
+  if (summary.analyzed + summary.embedded === 0 && summary.failed > 0) {
+    return "failed";
+  }
   return summary.failed > 0 || stopReason ? "completed_with_errors" : "completed";
 }
 
@@ -126,23 +162,26 @@ export async function runAnalysis({
 }: AnalyzeOptions = {}): Promise<AnalyzeSummary> {
   const startedAt = Date.now();
   const model = getAnalysisModel();
+  const embeddingModel = getEmbeddingModel();
 
-  let pending = await getPendingArticleIds();
+  let pending = await getPendingArticles();
   let notPending = 0;
   if (articleIds) {
     const wanted = new Set(articleIds.map((id) => id.toLowerCase()));
-    pending = pending.filter((id) => wanted.has(id));
+    pending = pending.filter((item) => wanted.has(item.id));
     notPending = wanted.size - pending.length;
   }
 
   const run: Run = {
     model,
+    embeddingModel,
     signal: AbortSignal.timeout(DEADLINE_MS),
     startedAt,
     summary: {
       status: "completed",
       pendingFound: pending.length,
       analyzed: 0,
+      embedded: 0,
       skipped: notPending,
       failed: 0,
       remaining: 0,
@@ -170,27 +209,28 @@ export async function runAnalysis({
 
     const counts = {
       analyzed: summary.analyzed - before.analyzed,
+      embedded: summary.embedded - before.embedded,
       skipped: summary.skipped - before.skipped,
       failed: summary.failed - before.failed,
     };
     await record(
       "info",
       "analyze.batch_completed",
-      `batch ${summary.batches}: ${counts.analyzed} analyzed, ${counts.skipped} skipped, ${counts.failed} failed`,
+      `batch ${summary.batches}: ${counts.analyzed} analyzed, ${counts.embedded} embedded, ${counts.skipped} skipped, ${counts.failed} failed`,
       { batch: summary.batches, ...counts },
     );
   }
 
   // Skips for ids that were never pending do not count against what remains.
   summary.remaining =
-    pending.length - summary.analyzed - (summary.skipped - notPending);
+    pending.length - summary.embedded - (summary.skipped - notPending);
   summary.status = finalStatus(run);
   summary.durationMs = Date.now() - startedAt;
 
   await record(
     summary.status === "failed" ? "error" : "info",
     summary.status === "failed" ? "analyze.failed" : "analyze.completed",
-    `Analysis ${summary.status}: ${summary.analyzed} analyzed, ${summary.skipped} skipped, ${summary.failed} failed, ${summary.remaining} remaining${run.stopReason ? `. Stopped: ${run.stopReason}` : ""}`,
+    `Analysis ${summary.status}: ${summary.analyzed} analyzed, ${summary.embedded} embedded, ${summary.skipped} skipped, ${summary.failed} failed, ${summary.remaining} remaining${run.stopReason ? `. Stopped: ${run.stopReason}` : ""}`,
     summary,
   );
   progress(`Summary: ${JSON.stringify(summary, null, 2)}`);
