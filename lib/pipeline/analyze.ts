@@ -159,8 +159,10 @@ function finalStatus({ summary, stopReason }: Run): AnalyzeSummary["status"] {
 export async function runAnalysis({
   limit,
   articleIds,
+  startedAt: requestStartedAt,
 }: AnalyzeOptions = {}): Promise<AnalyzeSummary> {
   const startedAt = Date.now();
+  const limitsFrom = requestStartedAt ?? startedAt;
   const model = getAnalysisModel();
   const embeddingModel = getEmbeddingModel();
 
@@ -175,8 +177,10 @@ export async function runAnalysis({
   const run: Run = {
     model,
     embeddingModel,
-    signal: AbortSignal.timeout(DEADLINE_MS),
-    startedAt,
+    signal: AbortSignal.timeout(
+      Math.max(0, limitsFrom + DEADLINE_MS - Date.now()),
+    ),
+    startedAt: limitsFrom,
     summary: {
       status: "completed",
       pendingFound: pending.length,

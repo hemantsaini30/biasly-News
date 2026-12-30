@@ -12,8 +12,8 @@ import {
 } from "@/lib/scraping/scrapingant";
 
 /**
- * Most ScrapingAnt credits one run may spend. Hourly runs then stay under the
- * free 10,000 a month: 744 runs x 13 = 9,672.
+ * Most ScrapingAnt credits one run may spend. Even hourly runs would stay under
+ * the free 10,000 a month: 744 runs x 13 = 9,672.
  */
 export const FALLBACK_CREDIT_CAP = 13;
 

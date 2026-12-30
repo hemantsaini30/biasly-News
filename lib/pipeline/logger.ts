@@ -12,7 +12,7 @@ export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function createLogger(scope: "scrape" | "analyze") {
+export function createLogger(scope: "scrape" | "analyze" | "cron") {
   return {
     /** Console only, for the detail of a run. */
     progress(message: string) {

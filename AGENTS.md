@@ -233,7 +233,7 @@ Source URLs from Supabase are **homepage entry pages only**.
 
 ## Scrape-to-insert pipeline
 
-This is the canonical scrape-to-insert flow. Both manual scraping (section 16) and the hourly pipeline (section 18) run these exact steps and differ only in how they are triggered:
+This is the canonical scrape-to-insert flow. Both manual scraping (section 16) and the daily pipeline (section 18) run these exact steps and differ only in how they are triggered:
 
 1. Load the selected active sources from Supabase (all active sources by default).
 2. Obtain each source's homepage HTML by fetching the stored homepage URL live (see **page fetching** below). Never crawl into sublinks to find more listing pages.
@@ -435,21 +435,22 @@ Do not overcomplicate manual test commands unless the implementation truly needs
 
 ---
 
-# 18. Hourly pipeline
+# 18. Daily pipeline
 
-Vercel Cron runs scraping and AI analysis automatically, once an hour, for the active sources stored in Supabase.
+Vercel Cron runs scraping and AI analysis automatically, once a day, for the active sources stored in Supabase. The project is on Vercel Hobby, which rejects cron schedules that run more than once a day.
 
 The automatic pipeline flow is:
 
-1. A Vercel Cron Job, configured in `vercel.json`, calls `GET /api/cron/pipeline` every hour.
+1. A Vercel Cron Job, configured in `vercel.json`, calls `GET /api/cron/pipeline` once a day (`0 6 * * *`).
 2. Step one: run the **scrape-to-insert pipeline** (section 9). Do not duplicate its logic.
 3. Step two: immediately run AI analysis on all articles that are still pending analysis.
 4. If step one fails, step two must still run, because there may be unanalyzed articles from earlier runs.
 5. Log progress and completion for both steps.
+6. Both steps share one 300-second function: scraping starts no new work after 150 seconds.
 
 The cron route is internal only and must not be callable by browsers or users.
 
-Protect the cron route using the `CRON_SECRET` environment variable, which Vercel injects automatically on every cron request. Reject requests with a missing or wrong value with `401`.
+Protect the cron route using the `CRON_SECRET` environment variable. Create it yourself in the Vercel project settings; Vercel then sends it as `Authorization: Bearer <secret>` on every cron request. Reject requests with a missing or wrong value with `401`.
 
 In local development, skip the secret check so the route can be tested manually.
 
@@ -572,7 +573,7 @@ Never run from browser code:
 
 ## Environment variables
 
-Canonical list lives in `.env.example`. Only `NEXT_PUBLIC_*` values may reach browser code; everything else is server-only. `CRON_SECRET` is injected by Vercel and must not be added to `.env.local`.
+Canonical list lives in `.env.example`. Only `NEXT_PUBLIC_*` values may reach browser code; everything else is server-only. `CRON_SECRET` is set only in the Vercel project settings and must not be added to `.env.local`.
 
 | Variable                                                                      | Purpose                                                                                 | Exposure        |
 | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------- |
@@ -586,7 +587,7 @@ Canonical list lives in `.env.example`. Only `NEXT_PUBLIC_*` values may reach br
 | `GOOGLE_AI_API_KEY`                                                           | AI analysis and embeddings (Gemini)                                                     | server only     |
 | `BIASLY_ADMIN_SECRET`                                                         | Shared secret for `x-biasly-admin-secret` on action routes (section 15)                 | server only     |
 | `ANALYSIS_BATCH_SIZE`                                                         | Optional; articles analyzed per batch (default 5)                                       | server only     |
-| `CRON_SECRET`                                                                 | Protects `GET /api/cron/pipeline`; injected by Vercel, not in `.env.local` (section 18) | server only     |
+| `CRON_SECRET`                                                                 | Protects `GET /api/cron/pipeline`; set in Vercel, not in `.env.local` (section 18)    | server only     |
 
 Keep this table and `.env.example` in sync when variables change.
 

@@ -16,11 +16,6 @@ An AI-powered news analysis website: it will collect articles from configured so
 
 Most other buttons and links are visual only.
 
-## Planned
-
-- Related articles with pgvector
-- Hourly scraping and analysis run by Vercel Cron
-
 Political framing labels will always be presented as AI estimates, not objective fact.
 
 ## Run it locally
@@ -92,6 +87,18 @@ curl -X POST http://localhost:3000/api/analyze \
 ```
 
 An optional JSON body narrows the run: `{"limit": 5}` or `{"articleIds": ["<id>"]}`. Output that fails validation is retried once and otherwise not saved. A run stops starting new articles after four minutes and reports how many remain, so call it again to finish them.
+
+## Automatic runs
+
+[`vercel.json`](vercel.json) has Vercel Cron call `GET /api/cron/pipeline` once a day, within the 06:00 UTC hour. It scrapes every active source, then analyzes every pending article. Once a day is the most the Hobby plan allows.
+
+Before deploying, add the variables from `.env.example` and a `CRON_SECRET` (16 or more random characters) to the Vercel project. Cron jobs run on production deployments only; **Settings → Cron Jobs → Run** starts one by hand.
+
+The route refuses requests without that secret, except under `npm run dev`:
+
+```bash
+curl http://localhost:3000/api/cron/pipeline
+```
 
 ## Built with
 

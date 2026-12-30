@@ -4,6 +4,8 @@ export type ScrapeOptions = {
   /** Stored source names. Every active source when omitted. */
   sourceNames?: string[];
   limitPerSource?: number;
+  /** Start no new fetch after this long. No limit when omitted. */
+  timeBudgetMs?: number;
 };
 
 export type RunStatus = "completed" | "completed_with_errors" | "failed";
@@ -31,6 +33,8 @@ export type AnalyzeOptions = {
   limit?: number;
   /** Only these articles, and of them only the pending ones. */
   articleIds?: string[];
+  /** When the request began, if the time limits should count from there. */
+  startedAt?: number;
 };
 
 export type AnalyzeSummary = {
@@ -49,4 +53,13 @@ export type AnalyzeSummary = {
   model: string;
   durationMs: number;
   errors: { articleId: string; message: string }[];
+};
+
+export type StepFailure = { error: string };
+
+export type CronSummary = {
+  status: RunStatus;
+  scrape: ScrapeSummary | StepFailure;
+  analysis: AnalyzeSummary | StepFailure;
+  durationMs: number;
 };

@@ -32,6 +32,8 @@ type SourceRun = {
   strategy: ParserStrategy;
   summary: ScrapeSummary;
   fetcher: PageFetcher;
+  /** No detail page is started after this. */
+  deadline: number;
 };
 
 async function selectSources(names?: string[]) {
@@ -112,7 +114,7 @@ async function processCandidate(
 }
 
 async function scrapeSource(run: SourceRun, limit: number) {
-  const { source, strategy, summary, fetcher } = run;
+  const { source, strategy, summary, fetcher, deadline } = run;
   logProgress(`${source.name}: started`);
 
   const html = await fetcher.fetchPageHtml(source.listing_url);
@@ -147,6 +149,11 @@ async function scrapeSource(run: SourceRun, limit: number) {
   let inserted = 0;
 
   for (let next = 0; inserted < limit && next < queue.length; ) {
+    if (Date.now() >= deadline) {
+      logProgress(`${source.name}: time share spent, stopping here`);
+      break;
+    }
+
     // Never more in flight than are still wanted, so the limit holds.
     const batch = queue.slice(
       next,
@@ -171,6 +178,7 @@ async function scrapeSource(run: SourceRun, limit: number) {
 export async function runScrape({
   sourceNames,
   limitPerSource = DEFAULT_LIMIT_PER_SOURCE,
+  timeBudgetMs = Infinity,
 }: ScrapeOptions = {}): Promise<ScrapeSummary> {
   const startedAt = Date.now();
   const sources = await selectSources(sourceNames);
@@ -199,13 +207,22 @@ export async function runScrape({
     { sources: names, limitPerSource },
   );
 
-  for (const source of sources) {
+  const scrapeDeadline = startedAt + timeBudgetMs;
+
+  for (const [index, source] of sources.entries()) {
+    const now = Date.now();
+    if (now >= scrapeDeadline) {
+      logProgress(`${source.name}: skipped, no scraping time left`);
+      continue;
+    }
+    // An equal share of what is left, so later sources are not starved.
+    const deadline = now + (scrapeDeadline - now) / (sources.length - index);
     summary.sourcesChecked += 1;
     const strategy = getStrategy(source.parser_strategy);
 
     try {
       await scrapeSource(
-        { source, strategy, summary, fetcher },
+        { source, strategy, summary, fetcher, deadline },
         limitPerSource,
       );
     } catch (error) {
@@ -226,7 +243,7 @@ export async function runScrape({
     }
   }
 
-  if (summary.sourceErrors.length === sources.length) {
+  if (summary.sourceErrors.length === summary.sourcesChecked) {
     summary.status = "failed";
   } else if (summary.sourceErrors.length > 0 || summary.articlesFailed > 0) {
     summary.status = "completed_with_errors";
